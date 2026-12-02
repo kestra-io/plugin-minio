@@ -102,6 +102,7 @@ import reactor.core.publisher.Flux;
                     type: io.kestra.plugin.minio.Upload
                     accessKeyId: "<access-key>"
                     secretKeyId: "{{ secret('MINIO_SECRET_KEY_ID') }}"
+                    endpoint: https://minio.example.com
                     region: "eu-central-1"
                     bucket: "my-bucket"
                     from: "{{ inputs.file }}"

@@ -57,9 +57,10 @@ public interface MinioConnectionInterface {
 
     @Schema(
         title = "Proxy configuration",
-        description = "Routes the MinIO calls through a proxy. When set, it always takes precedence; a `type` of `DIRECT` (the default) means no proxy. " +
-            "It combines with the `ssl`, `caPem` and `clientPem` options. " +
-            "The `username` and `password` are sent as Basic proxy credentials and apply to the `HTTP` type only; they are ignored for `SOCKS`."
+        description = """
+            Routes the MinIO calls through a proxy. When set, it always takes precedence; a `type` of `DIRECT` (the default) means no proxy.
+            It combines with the `ssl`, `caPem` and `clientPem` options.
+            The `username` and `password` are sent as Basic proxy credentials and apply to the `HTTP` type only; they are ignored for `SOCKS`."""
     )
     @PluginProperty(group = "connection")
     ProxyConfiguration getProxy();

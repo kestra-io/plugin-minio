@@ -80,6 +80,7 @@ import static io.kestra.core.utils.Rethrow.throwFunction;
                     type: io.kestra.plugin.minio.Downloads
                     accessKeyId: "<access-key>"
                     secretKeyId: "{{ secret('MINIO_SECRET_KEY_ID') }}"
+                    endpoint: https://minio.example.com
                     region: "eu-central-1"
                     bucket: "my-bucket"
                     prefix: "sub-dir"

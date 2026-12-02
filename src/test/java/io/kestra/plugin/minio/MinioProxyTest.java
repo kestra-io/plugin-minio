@@ -26,6 +26,10 @@ import com.sun.net.httpserver.HttpServer;
 import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.http.client.configurations.SslOptions;
 import io.kestra.core.models.property.Property;
+import io.kestra.core.utils.IdUtils;
+
+import okhttp3.Authenticator;
+import okhttp3.OkHttpClient;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -129,7 +133,7 @@ class MinioProxyTest extends AbstractMinIoTest {
     @Test
     void syncClientSendsThroughAnAuthenticatedProxy() throws Exception {
         CreateBucket task = CreateBucket.builder()
-            .id("proxy-sync")
+            .id(IdUtils.create())
             .type(CreateBucket.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
             .accessKeyId(Property.ofValue(minIOContainer.getUserName()))
@@ -150,7 +154,7 @@ class MinioProxyTest extends AbstractMinIoTest {
         createBucket();
 
         Upload task = Upload.builder()
-            .id("proxy-async")
+            .id(IdUtils.create())
             .type(Upload.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
             .accessKeyId(Property.ofValue(minIOContainer.getUserName()))
@@ -174,7 +178,7 @@ class MinioProxyTest extends AbstractMinIoTest {
         upload("nested");
 
         Downloads task = Downloads.builder()
-            .id("proxy-nested")
+            .id(IdUtils.create())
             .type(Downloads.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
             .accessKeyId(Property.ofValue(minIOContainer.getUserName()))
@@ -207,7 +211,7 @@ class MinioProxyTest extends AbstractMinIoTest {
     @Test
     void wrongPasswordFailsWithoutLooping() throws Exception {
         CreateBucket task = CreateBucket.builder()
-            .id("proxy-wrong")
+            .id(IdUtils.create())
             .type(CreateBucket.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
             .accessKeyId(Property.ofValue(minIOContainer.getUserName()))
@@ -219,6 +223,8 @@ class MinioProxyTest extends AbstractMinIoTest {
 
         assertThrows(Exception.class, () -> task.run(runContext(task)));
         assertThat(relayedMethods, empty());
+        // One unauthenticated attempt plus one with the rejected credentials, then it stops.
+        assertThat(rejected.get(), lessThanOrEqualTo(2));
     }
 
     @Test
@@ -231,7 +237,7 @@ class MinioProxyTest extends AbstractMinIoTest {
 
         for (ProxyConfiguration configuration : new ProxyConfiguration[] { direct, null }) {
             CreateBucket task = CreateBucket.builder()
-                .id("proxy-direct")
+                .id(IdUtils.create())
                 .type(CreateBucket.class.getName())
                 .endpoint(Property.ofValue(minIOContainer.getS3URL()))
                 .accessKeyId(Property.ofValue(minIOContainer.getUserName()))
@@ -251,7 +257,7 @@ class MinioProxyTest extends AbstractMinIoTest {
     @Test
     void proxyAddressAndPortAreRequired() {
         CreateBucket task = CreateBucket.builder()
-            .id("proxy-invalid")
+            .id(IdUtils.create())
             .type(CreateBucket.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
             .bucket(Property.ofValue(BUCKET))
@@ -287,7 +293,7 @@ class MinioProxyTest extends AbstractMinIoTest {
         for (var client : java.util.List.of(plain, insecure, pem)) {
             assertThat(client.proxy(), is(notNullValue()));
             assertThat(client.proxy().type(), is(Proxy.Type.HTTP));
-            assertThat(client.proxyAuthenticator(), is(not(okhttp3.Authenticator.NONE)));
+            assertThat(client.proxyAuthenticator(), is(not(Authenticator.NONE)));
         }
         // The TLS-only client keeps its custom socket factory next to the proxy ones.
         assertThat(insecure.sslSocketFactory(), is(not(plain.sslSocketFactory())));
@@ -295,9 +301,9 @@ class MinioProxyTest extends AbstractMinIoTest {
         assertThat(tlsOnly.proxy(), is(nullValue()));
     }
 
-    private okhttp3.OkHttpClient built(List.ListBuilder<?, ?> builder) throws Exception {
-        List task = builder
-            .id("proxy-unit")
+    private OkHttpClient built(List.ListBuilder<?, ?> builder) throws Exception {
+        var task = builder
+            .id(IdUtils.create())
             .type(List.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
             .bucket(Property.ofValue(BUCKET))

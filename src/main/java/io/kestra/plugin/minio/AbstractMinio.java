@@ -162,26 +162,26 @@ public interface AbstractMinio extends MinioConnectionInterface {
             return tlsClient;
         }
 
-        Proxy.Type type = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
-        if (type == Proxy.Type.DIRECT) {
+        var rType = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
+        if (rType == Proxy.Type.DIRECT) {
             return tlsClient;
         }
 
-        String address = runContext.render(proxy.getAddress()).as(String.class).orElse(null);
-        Integer port = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
-        if (StringUtils.isBlank(address) || port == null) {
-            throw new IllegalArgumentException("Proxy 'address' and 'port' are required when the proxy type is '" + type + "'.");
+        var rAddress = runContext.render(proxy.getAddress()).as(String.class).orElse(null);
+        var rPort = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
+        if (StringUtils.isBlank(rAddress) || rPort == null) {
+            throw new IllegalArgumentException("Proxy 'address' and 'port' are required when the proxy type is '" + rType + "'.");
         }
 
-        OkHttpClient.Builder builder = tlsClient != null ? tlsClient.newBuilder() : Http.newDefaultClient().newBuilder();
-        builder.proxy(new Proxy(type, new InetSocketAddress(address, port)));
+        var builder = tlsClient != null ? tlsClient.newBuilder() : Http.newDefaultClient().newBuilder();
+        builder.proxy(new Proxy(rType, new InetSocketAddress(rAddress, rPort)));
 
         // OkHttp's proxyAuthenticator only covers HTTP proxies.
-        if (type == Proxy.Type.HTTP) {
-            String username = runContext.render(proxy.getUsername()).as(String.class).orElse(null);
-            String password = runContext.render(proxy.getPassword()).as(String.class).orElse(null);
-            if (username != null && password != null) {
-                String credential = Credentials.basic(username, password);
+        if (rType == Proxy.Type.HTTP) {
+            var rUsername = runContext.render(proxy.getUsername()).as(String.class).orElse(null);
+            var rPassword = runContext.render(proxy.getPassword()).as(String.class).orElse(null);
+            if (rUsername != null && rPassword != null) {
+                var credential = Credentials.basic(rUsername, rPassword);
                 builder.proxyAuthenticator((route, response) ->
                 // Credentials were already sent and rejected: give up instead of looping on the 407.
                 response.request().header("Proxy-Authorization") != null
