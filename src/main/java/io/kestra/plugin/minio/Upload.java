@@ -16,6 +16,7 @@ import org.jetbrains.annotations.NotNull;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Metric;
 import io.kestra.core.models.annotations.Plugin;
+import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.executions.metrics.Counter;
 import io.kestra.core.models.property.Data;
 import io.kestra.core.models.property.Property;
@@ -34,7 +35,6 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import lombok.experimental.SuperBuilder;
 import reactor.core.publisher.Flux;
-import io.kestra.core.models.annotations.PluginProperty;
 
 @SuperBuilder
 @ToString
@@ -84,6 +84,34 @@ import io.kestra.core.models.annotations.PluginProperty;
                     bucket: "kestra-test-bucket"
                     from: "{{ outputs.http_download.uri }}"
                     key: "data/orders.csv"
+                """
+        ),
+        @Example(
+            title = "Upload a file through an authenticated HTTP proxy.",
+            full = true,
+            code = """
+                id: minio_upload_proxy
+                namespace: company.team
+
+                inputs:
+                  - id: file
+                    type: FILE
+
+                tasks:
+                  - id: upload
+                    type: io.kestra.plugin.minio.Upload
+                    accessKeyId: "<access-key>"
+                    secretKeyId: "{{ secret('MINIO_SECRET_KEY_ID') }}"
+                    region: "eu-central-1"
+                    bucket: "my-bucket"
+                    from: "{{ inputs.file }}"
+                    key: "path/to/file"
+                    proxy:
+                      type: HTTP
+                      address: proxy.example.com
+                      port: 3128
+                      username: "{{ secret('PROXY_USERNAME') }}"
+                      password: "{{ secret('PROXY_PASSWORD') }}"
                 """
         )
     },

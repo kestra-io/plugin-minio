@@ -37,6 +37,10 @@ public class MinioService {
                     .key(Property.ofValue(object.getKey()))
                     .bucket(Property.ofValue(bucket))
                     .endpoint(minioConnection.getEndpoint())
+                    .caPem(minioConnection.getCaPem())
+                    .clientPem(minioConnection.getClientPem())
+                    .ssl(minioConnection.getSsl())
+                    .proxy(minioConnection.getProxy())
                     .build();
                 delete.run(runContext);
             }
@@ -68,6 +72,10 @@ public class MinioService {
                             .key(Property.ofValue(targetKey))
                             .build()
                     )
+                    .caPem(minioConnection.getCaPem())
+                    .clientPem(minioConnection.getClientPem())
+                    .ssl(minioConnection.getSsl())
+                    .proxy(minioConnection.getProxy())
                     .delete(Property.ofValue(true))
                     .build();
                 copy.run(runContext);

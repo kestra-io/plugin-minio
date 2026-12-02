@@ -67,6 +67,30 @@ import static io.kestra.core.utils.Rethrow.throwFunction;
                     prefix: "data/orders"
                     action: "DELETE"
                 """
+        ),
+        @Example(
+            title = "Download files through an authenticated HTTP proxy.",
+            full = true,
+            code = """
+                id: minio_downloads_proxy
+                namespace: company.team
+
+                tasks:
+                  - id: downloads
+                    type: io.kestra.plugin.minio.Downloads
+                    accessKeyId: "<access-key>"
+                    secretKeyId: "{{ secret('MINIO_SECRET_KEY_ID') }}"
+                    region: "eu-central-1"
+                    bucket: "my-bucket"
+                    prefix: "sub-dir"
+                    action: "NONE"
+                    proxy:
+                      type: HTTP
+                      address: proxy.example.com
+                      port: 3128
+                      username: "{{ secret('PROXY_USERNAME') }}"
+                      password: "{{ secret('PROXY_PASSWORD') }}"
+                """
         )
     },
     metrics = {
@@ -168,6 +192,10 @@ public class Downloads extends AbstractMinioObject implements RunnableTask<Downl
             .maxKeys(this.maxKeys)
             .regexp(this.regexp)
             .filter(this.filter)
+            .caPem(this.getCaPem())
+            .clientPem(this.getClientPem())
+            .ssl(this.ssl)
+            .proxy(this.proxy)
             .build();
 
         io.kestra.plugin.minio.List.Output run = task.run(runContext);
