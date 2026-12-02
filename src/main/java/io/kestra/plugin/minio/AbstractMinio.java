@@ -179,7 +179,9 @@ public interface AbstractMinio extends MinioConnectionInterface {
             if (rUsername != null && rPassword != null) {
                 var credential = Credentials.basic(rUsername, rPassword);
                 // OkHttp only sends proxy credentials up front for HTTPS tunnels; avoid a 407 round trip on plain http.
-                builder.addInterceptor(chain ->
+                // A network interceptor runs once per hop on the outgoing request only, so the header is never copied
+                // into a followed redirect (which could otherwise leak the proxy password to the redirect target).
+                builder.addNetworkInterceptor(chain ->
                 {
                     var request = chain.request();
                     return chain.proceed(

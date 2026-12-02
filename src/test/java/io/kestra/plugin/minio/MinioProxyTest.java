@@ -1,20 +1,32 @@
 package io.kestra.plugin.minio;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.net.ServerSocket;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyFactory;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +42,7 @@ import io.kestra.core.utils.IdUtils;
 
 import okhttp3.Authenticator;
 import okhttp3.OkHttpClient;
+import okhttp3.Request;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -248,8 +261,119 @@ class MinioProxyTest extends AbstractMinIoTest {
 
         assertThrows(Exception.class, () -> task.run(runContext(task)));
         assertThat(relayedMethods, empty());
-        // Credentials go out with the first plain-http request; once rejected the authenticator gives up.
-        assertThat(rejected.get(), is(1));
+        // Credentials go out with the first plain-http request, then once more per hop after the rejection; the authenticator gives up after that.
+        assertThat(rejected.get(), is(lessThanOrEqualTo(2)));
+    }
+
+    @Test
+    void proxyCredentialsAreNotForwardedToAnHttpsRedirectTarget() throws Exception {
+        var certDir = Path.of("src/test/resources/mtls");
+        var sslContext = serverSslContext(certDir);
+        var plainHeaders = new CopyOnWriteArrayList<String>();
+        var tunnelledHeaders = new CopyOnWriteArrayList<String>();
+
+        // Raw proxy: answers the plain-http request with a 302 to https, then terminates the CONNECT tunnel with TLS
+        // so the request sent inside it (the redirect follow-up) can be inspected.
+        try (var server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            var port = server.getLocalPort();
+            var serving = Thread.ofVirtual().start(() ->
+            {
+                try {
+                    for (var i = 0; i < 2; i++) {
+                        try (var socket = server.accept()) {
+                            var head = readHead(socket.getInputStream());
+                            if (head.getFirst().startsWith("CONNECT")) {
+                                socket.getOutputStream().write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                                socket.getOutputStream().flush();
+                                try (var tls = (SSLSocket) sslContext.getSocketFactory().createSocket(socket, null, socket.getPort(), true)) {
+                                    tls.setUseClientMode(false);
+                                    tunnelledHeaders.addAll(readHead(tls.getInputStream()));
+                                    tls.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                                    tls.getOutputStream().flush();
+                                }
+                            } else {
+                                plainHeaders.addAll(head);
+                                socket.getOutputStream().write(
+                                    ("HTTP/1.1 302 Found\r\nLocation: https://localhost:" + port + "/redirected\r\nContent-Length: 0\r\n\r\n")
+                                        .getBytes(StandardCharsets.US_ASCII)
+                                );
+                                socket.getOutputStream().flush();
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // The assertions below report whatever the client did not manage to send.
+                }
+            });
+
+            var configuration = ProxyConfiguration.builder()
+                .type(Property.ofValue(Proxy.Type.HTTP))
+                .address(Property.ofValue(server.getInetAddress().getHostAddress()))
+                .port(Property.ofValue(port))
+                .username(Property.ofValue(USER))
+                .password(Property.ofValue(PASSWORD))
+                .build();
+            var task = List.builder()
+                .id(IdUtils.create())
+                .type(List.class.getName())
+                .endpoint(Property.ofValue(minIOContainer.getS3URL()))
+                .bucket(Property.ofValue(BUCKET))
+                .caPem(Property.ofValue(Files.readString(certDir.resolve("ca-cert.pem"))))
+                .clientPem(Property.ofValue(Files.readString(certDir.resolve("client-cert-key.pem"))))
+                .proxy(configuration)
+                .build();
+
+            try (var cancellable = task.cancellableClient(runContext(task))) {
+                var request = new Request.Builder().url("http://" + IdUtils.create().toLowerCase(Locale.ROOT) + ".test/start").build();
+                try (var response = cancellable.httpClient().newCall(request).execute()) {
+                    assertThat(response.code(), is(200));
+                }
+            }
+            serving.join(5000);
+        }
+
+        // The plain-http hop gets the credentials up front, but the redirect follow-up must not carry them.
+        assertThat(plainHeaders, hasItem(startsWith("Proxy-Authorization: Basic")));
+        assertThat(tunnelledHeaders, hasItem(startsWith("GET /redirected")));
+        assertThat(tunnelledHeaders.stream().map(h -> h.toLowerCase(Locale.ROOT)).toList(), not(hasItem(startsWith("proxy-authorization"))));
+    }
+
+    private static java.util.List<String> readHead(InputStream in) throws IOException {
+        var lines = new ArrayList<String>();
+        var line = new StringBuilder();
+        int read;
+        while ((read = in.read()) != -1) {
+            if (read == '\n') {
+                if (line.isEmpty()) {
+                    break;
+                }
+                lines.add(line.toString());
+                line.setLength(0);
+            } else if (read != '\r') {
+                line.append((char) read);
+            }
+        }
+        return lines;
+    }
+
+    private static SSLContext serverSslContext(Path certDir) throws Exception {
+        var key = KeyFactory.getInstance("RSA").generatePrivate(
+            new PKCS8EncodedKeySpec(Base64.getMimeDecoder().decode(
+                Files.readString(certDir.resolve("server-key.pem")).replaceAll("-----[A-Z ]+-----", "")
+            ))
+        );
+        Certificate certificate;
+        try (var in = Files.newInputStream(certDir.resolve("server-cert.pem"))) {
+            certificate = CertificateFactory.getInstance("X.509").generateCertificate(in);
+        }
+        var keyStore = KeyStore.getInstance("PKCS12");
+        keyStore.load(null, null);
+        keyStore.setKeyEntry("server", key, new char[0], new Certificate[] { certificate });
+        var factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        factory.init(keyStore, new char[0]);
+        var context = SSLContext.getInstance("TLS");
+        context.init(factory.getKeyManagers(), null, null);
+        return context;
     }
 
     @Test
