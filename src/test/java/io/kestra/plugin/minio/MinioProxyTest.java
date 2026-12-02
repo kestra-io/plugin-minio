@@ -55,7 +55,7 @@ class MinioProxyTest extends AbstractMinIoTest {
 
     @BeforeEach
     void startProxy() throws IOException {
-        String expected = "Basic " + Base64.getEncoder().encodeToString((USER + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
+        var expected = "Basic " + Base64.getEncoder().encodeToString((USER + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
 
         proxyServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         proxyServer.createContext("/", exchange ->
@@ -86,9 +86,9 @@ class MinioProxyTest extends AbstractMinIoTest {
     }
 
     private void relay(HttpExchange exchange) throws Exception {
-        byte[] body = exchange.getRequestBody().readAllBytes();
+        var body = exchange.getRequestBody().readAllBytes();
 
-        HttpRequest.Builder request = HttpRequest.newBuilder(exchange.getRequestURI())
+        var request = HttpRequest.newBuilder(exchange.getRequestURI())
             .method(
                 exchange.getRequestMethod(),
                 body.length == 0 ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body)
@@ -100,7 +100,7 @@ class MinioProxyTest extends AbstractMinIoTest {
             }
         });
 
-        HttpResponse<byte[]> response = relay.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+        var response = relay.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
         response.headers().map().forEach((name, values) ->
         {
             if (!HOP_BY_HOP.contains(name.toLowerCase(Locale.ROOT)) && !name.startsWith(":")) {
@@ -108,8 +108,8 @@ class MinioProxyTest extends AbstractMinIoTest {
             }
         });
 
-        byte[] payload = response.body();
-        boolean head = "HEAD".equals(exchange.getRequestMethod());
+        var payload = response.body();
+        var head = "HEAD".equals(exchange.getRequestMethod());
         if (head) {
             // The server computes Content-Length from the body, which a HEAD response does not have: forward the real one.
             response.headers().firstValue("Content-Length").ifPresent(v -> exchange.getResponseHeaders().set("Content-Length", v));
@@ -132,7 +132,7 @@ class MinioProxyTest extends AbstractMinIoTest {
 
     @Test
     void syncClientSendsThroughAnAuthenticatedProxy() throws Exception {
-        CreateBucket task = CreateBucket.builder()
+        var task = CreateBucket.builder()
             .id(IdUtils.create())
             .type(CreateBucket.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
@@ -145,7 +145,7 @@ class MinioProxyTest extends AbstractMinIoTest {
 
         assertThat(task.run(runContext(task)).getBucket(), is(BUCKET));
 
-        assertThat(rejected.get(), greaterThan(0));
+        assertThat(rejected.get(), is(0));
         assertThat(relayedMethods, not(empty()));
     }
 
@@ -153,7 +153,7 @@ class MinioProxyTest extends AbstractMinIoTest {
     void asyncClientSendsThroughAnAuthenticatedProxy() throws Exception {
         createBucket();
 
-        Upload task = Upload.builder()
+        var task = Upload.builder()
             .id(IdUtils.create())
             .type(Upload.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
@@ -168,7 +168,7 @@ class MinioProxyTest extends AbstractMinIoTest {
 
         assertThat(task.run(runContext(task)).getKey(), is("proxied/file.yml"));
 
-        assertThat(rejected.get(), greaterThan(0));
+        assertThat(rejected.get(), is(0));
         assertThat(relayedMethods, hasItem("PUT"));
     }
 
@@ -177,7 +177,7 @@ class MinioProxyTest extends AbstractMinIoTest {
         createBucket();
         upload("nested");
 
-        Downloads task = Downloads.builder()
+        var task = Downloads.builder()
             .id(IdUtils.create())
             .type(Downloads.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
@@ -197,7 +197,7 @@ class MinioProxyTest extends AbstractMinIoTest {
         assertThat(relayedMethods, hasItems("GET", "DELETE"));
 
         // The object is really gone, which the proxied Delete must have done.
-        List list = list()
+        var list = list()
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
             .accessKeyId(Property.ofValue(minIOContainer.getUserName()))
             .secretKeyId(Property.ofValue(minIOContainer.getPassword()))
@@ -209,8 +209,33 @@ class MinioProxyTest extends AbstractMinIoTest {
     }
 
     @Test
+    void deleteListForwardsTheProxyToItsNestedListing() throws Exception {
+        createBucket();
+        upload("deletelist");
+
+        var task = DeleteList.builder()
+            .id(IdUtils.create())
+            .type(DeleteList.class.getName())
+            .endpoint(Property.ofValue(minIOContainer.getS3URL()))
+            .accessKeyId(Property.ofValue(minIOContainer.getUserName()))
+            .secretKeyId(Property.ofValue(minIOContainer.getPassword()))
+            .region(Property.ofValue(minIOContainer.getRegion()))
+            .bucket(Property.ofValue(BUCKET))
+            .prefix(Property.ofValue("deletelist"))
+            .proxy(proxy(PASSWORD))
+            .build();
+
+        var output = task.run(runContext(task));
+        assertThat(output.getCount(), is(1L));
+
+        // Without forwarding, the nested listing would bypass the proxy and only DELETE would be relayed.
+        assertThat(relayedMethods, hasItems("GET", "DELETE"));
+        assertThat(rejected.get(), is(0));
+    }
+
+    @Test
     void wrongPasswordFailsWithoutLooping() throws Exception {
-        CreateBucket task = CreateBucket.builder()
+        var task = CreateBucket.builder()
             .id(IdUtils.create())
             .type(CreateBucket.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
@@ -223,20 +248,20 @@ class MinioProxyTest extends AbstractMinIoTest {
 
         assertThrows(Exception.class, () -> task.run(runContext(task)));
         assertThat(relayedMethods, empty());
-        // One unauthenticated attempt plus one with the rejected credentials, then it stops.
-        assertThat(rejected.get(), lessThanOrEqualTo(2));
+        // Credentials go out with the first plain-http request; once rejected the authenticator gives up.
+        assertThat(rejected.get(), is(1));
     }
 
     @Test
     void directTypeAndMissingProxyDoNotUseTheProxy() throws Exception {
-        ProxyConfiguration direct = ProxyConfiguration.builder()
+        var direct = ProxyConfiguration.builder()
             .type(Property.ofValue(Proxy.Type.DIRECT))
             .address(Property.ofValue(proxyServer.getAddress().getAddress().getHostAddress()))
             .port(Property.ofValue(proxyServer.getAddress().getPort()))
             .build();
 
-        for (ProxyConfiguration configuration : new ProxyConfiguration[] { direct, null }) {
-            CreateBucket task = CreateBucket.builder()
+        for (var configuration : new ProxyConfiguration[] { direct, null }) {
+            var task = CreateBucket.builder()
                 .id(IdUtils.create())
                 .type(CreateBucket.class.getName())
                 .endpoint(Property.ofValue(minIOContainer.getS3URL()))
@@ -256,7 +281,7 @@ class MinioProxyTest extends AbstractMinIoTest {
 
     @Test
     void proxyAddressAndPortAreRequired() {
-        CreateBucket task = CreateBucket.builder()
+        var task = CreateBucket.builder()
             .id(IdUtils.create())
             .type(CreateBucket.class.getName())
             .endpoint(Property.ofValue(minIOContainer.getS3URL()))
@@ -270,10 +295,10 @@ class MinioProxyTest extends AbstractMinIoTest {
 
     @Test
     void proxyCombinesWithEveryTlsOption() throws Exception {
-        Path certDir = Path.of("src/test/resources/mtls");
-        String caPem = Files.readString(certDir.resolve("ca-cert.pem"));
-        String clientPem = Files.readString(certDir.resolve("client-cert-key.pem"));
-        ProxyConfiguration proxy = proxy(PASSWORD);
+        var certDir = Path.of("src/test/resources/mtls");
+        var caPem = Files.readString(certDir.resolve("ca-cert.pem"));
+        var clientPem = Files.readString(certDir.resolve("client-cert-key.pem"));
+        var proxy = proxy(PASSWORD);
 
         var plain = built(List.builder().proxy(proxy));
         var insecure = built(

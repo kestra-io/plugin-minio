@@ -149,14 +149,10 @@ public interface AbstractMinio extends MinioConnectionInterface {
     }
 
     private static OkHttpClient buildHttpClient(MinioConnection.MinioClientConfig config, RunContext runContext) throws Exception {
-        OkHttpClient tlsClient = buildTlsClient(config, runContext);
+        var tlsClient = buildTlsClient(config, runContext);
         return applyProxy(tlsClient, config.proxyConfiguration(), runContext);
     }
 
-    /**
-     * Applies the proxy on top of the TLS client, so both options combine. Returns {@code tlsClient} untouched
-     * (possibly {@code null}) when no proxy is configured or its type is {@code DIRECT}.
-     */
     private static OkHttpClient applyProxy(OkHttpClient tlsClient, ProxyConfiguration proxy, RunContext runContext) throws Exception {
         if (proxy == null) {
             return tlsClient;
@@ -182,6 +178,16 @@ public interface AbstractMinio extends MinioConnectionInterface {
             var rPassword = runContext.render(proxy.getPassword()).as(String.class).orElse(null);
             if (rUsername != null && rPassword != null) {
                 var credential = Credentials.basic(rUsername, rPassword);
+                // OkHttp only sends proxy credentials up front for HTTPS tunnels; avoid a 407 round trip on plain http.
+                builder.addInterceptor(chain ->
+                {
+                    var request = chain.request();
+                    return chain.proceed(
+                        !request.isHttps() && request.header("Proxy-Authorization") == null
+                            ? request.newBuilder().header("Proxy-Authorization", credential).build()
+                            : request
+                    );
+                });
                 builder.proxyAuthenticator((route, response) ->
                 // Credentials were already sent and rejected: give up instead of looping on the 407.
                 response.request().header("Proxy-Authorization") != null
