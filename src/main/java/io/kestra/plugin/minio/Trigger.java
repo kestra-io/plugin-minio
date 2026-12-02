@@ -74,7 +74,7 @@ import static io.kestra.core.utils.Rethrow.throwFunction;
                     prefix: "sub-dir"
                     action: MOVE
                     moveTo:
-                      key: archive"
+                      key: "archive"
                 """
         ),
         @Example(
