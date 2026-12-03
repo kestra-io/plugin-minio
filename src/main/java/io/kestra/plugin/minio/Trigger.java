@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.http.client.configurations.SslOptions;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
@@ -73,7 +74,7 @@ import static io.kestra.core.utils.Rethrow.throwFunction;
                     prefix: "sub-dir"
                     action: MOVE
                     moveTo:
-                      key: archive"
+                      key: "archive"
                 """
         ),
         @Example(
@@ -212,6 +213,8 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
 
     protected SslOptions ssl;
 
+    protected ProxyConfiguration proxy;
+
     // A fresh List per evaluate(), so kill() needs a reference rather than a field: a killed cycle must not poison later ones.
     @Getter(AccessLevel.NONE)
     @JsonIgnore
@@ -264,6 +267,7 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
             .caPem(this.caPem)
             .clientPem(this.clientPem)
             .ssl(this.ssl)
+            .proxy(this.proxy)
             .build();
 
         this.activeListTask.set(task);
@@ -323,6 +327,10 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
                         .secretKeyId(this.secretKeyId)
                         .bucket(this.bucket)
                         .key(Property.ofValue(object.getKey()))
+                        .caPem(this.caPem)
+                        .clientPem(this.clientPem)
+                        .ssl(this.ssl)
+                        .proxy(this.proxy)
                         .build();
 
                     var downloadOutput = download.run(runContext);
@@ -393,6 +401,10 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
                 .secretKeyId(this.secretKeyId)
                 .bucket(this.bucket)
                 .key(Property.ofValue(object.getKey()))
+                .caPem(this.caPem)
+                .clientPem(this.clientPem)
+                .ssl(this.ssl)
+                .proxy(this.proxy)
                 .build();
             Download.Output downloadOutput = download.run(runContext);
 

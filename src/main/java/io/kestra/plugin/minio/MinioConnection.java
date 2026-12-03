@@ -1,5 +1,6 @@
 package io.kestra.plugin.minio;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.http.client.configurations.SslOptions;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.Task;
@@ -33,6 +34,8 @@ public abstract class MinioConnection extends Task implements MinioConnectionInt
 
     protected SslOptions ssl;
 
+    protected ProxyConfiguration proxy;
+
     public record MinioClientConfig(
         @Nullable String accessKeyId,
         @Nullable String secretKeyId,
@@ -40,7 +43,8 @@ public abstract class MinioConnection extends Task implements MinioConnectionInt
         @Nullable String endpoint,
         @Nullable String clientPem,
         @Nullable String caPem,
-        @Nullable SslOptions sslOptions) {
+        @Nullable SslOptions sslOptions,
+        @Nullable ProxyConfiguration proxyConfiguration) {
     }
 
 }

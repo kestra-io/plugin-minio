@@ -205,7 +205,7 @@ public class DeleteList extends AbstractMinioObject implements RunnableTask<Dele
     }
 
     private java.util.List<MinioObject> list(RunContext runContext) throws Exception {
-        io.kestra.plugin.minio.List task = io.kestra.plugin.minio.List
+        var task = io.kestra.plugin.minio.List
             .builder()
             .id(this.id)
             .type(io.kestra.plugin.minio.List.class.getName())
@@ -220,6 +220,10 @@ public class DeleteList extends AbstractMinioObject implements RunnableTask<Dele
             .maxKeys(this.maxKeys)
             .regexp(this.regexp)
             .filter(this.filter)
+            .caPem(this.getCaPem())
+            .clientPem(this.getClientPem())
+            .ssl(this.ssl)
+            .proxy(this.proxy)
             .build();
 
         return task.run(runContext).getObjects();

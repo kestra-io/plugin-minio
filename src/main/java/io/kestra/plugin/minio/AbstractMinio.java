@@ -1,6 +1,8 @@
 package io.kestra.plugin.minio;
 
 import java.io.ByteArrayInputStream;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 
@@ -9,11 +11,13 @@ import javax.net.ssl.*;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.hc.core5.ssl.SSLContexts;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.runners.RunContext;
 
 import io.minio.Http;
 import io.minio.MinioAsyncClient;
 import io.minio.MinioClient;
+import okhttp3.Credentials;
 import okhttp3.OkHttpClient;
 
 public interface AbstractMinio extends MinioConnectionInterface {
@@ -68,7 +72,8 @@ public interface AbstractMinio extends MinioConnectionInterface {
 
         OkHttpClient httpClient = buildHttpClient(minioClientConfig, runContext);
         if (httpClient != null) {
-            clientBuilder.httpClient(httpClient);
+            // Built here and referenced by nothing else, so the MinIO client owns it and must release it on close().
+            clientBuilder.httpClient(httpClient, true);
         }
 
         return clientBuilder.build();
@@ -136,13 +141,68 @@ public interface AbstractMinio extends MinioConnectionInterface {
 
         OkHttpClient httpClient = buildHttpClient(minioClientConfig, runContext);
         if (httpClient != null) {
-            clientBuilder.httpClient(httpClient);
+            // Built here and referenced by nothing else, so the MinIO client owns it and must release it on close().
+            clientBuilder.httpClient(httpClient, true);
         }
 
         return clientBuilder.build();
     }
 
     private static OkHttpClient buildHttpClient(MinioConnection.MinioClientConfig config, RunContext runContext) throws Exception {
+        var tlsClient = buildTlsClient(config, runContext);
+        return applyProxy(tlsClient, config.proxyConfiguration(), runContext);
+    }
+
+    private static OkHttpClient applyProxy(OkHttpClient tlsClient, ProxyConfiguration proxy, RunContext runContext) throws Exception {
+        if (proxy == null) {
+            return tlsClient;
+        }
+
+        var rType = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
+        if (rType == Proxy.Type.DIRECT) {
+            return tlsClient;
+        }
+
+        var rAddress = runContext.render(proxy.getAddress()).as(String.class).orElse(null);
+        var rPort = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
+        if (StringUtils.isBlank(rAddress) || rPort == null) {
+            throw new IllegalArgumentException("Proxy 'address' and 'port' are required when the proxy type is '" + rType + "'.");
+        }
+
+        var builder = tlsClient != null ? tlsClient.newBuilder() : Http.newDefaultClient().newBuilder();
+        builder.proxy(new Proxy(rType, new InetSocketAddress(rAddress, rPort)));
+
+        // OkHttp's proxyAuthenticator only covers HTTP proxies.
+        if (rType == Proxy.Type.HTTP) {
+            var rUsername = runContext.render(proxy.getUsername()).as(String.class).orElse(null);
+            var rPassword = runContext.render(proxy.getPassword()).as(String.class).orElse(null);
+            if (rUsername != null && rPassword != null) {
+                var credential = Credentials.basic(rUsername, rPassword);
+                // OkHttp only sends proxy credentials up front for HTTPS tunnels; avoid a 407 round trip on plain http.
+                // A network interceptor runs once per hop on the outgoing request only, so the header is never copied
+                // into a followed redirect (which could otherwise leak the proxy password to the redirect target).
+                builder.addNetworkInterceptor(chain ->
+                {
+                    var request = chain.request();
+                    return chain.proceed(
+                        !request.isHttps() && request.header("Proxy-Authorization") == null
+                            ? request.newBuilder().header("Proxy-Authorization", credential).build()
+                            : request
+                    );
+                });
+                builder.proxyAuthenticator((route, response) ->
+                // Credentials were already sent and rejected: give up instead of looping on the 407.
+                response.request().header("Proxy-Authorization") != null
+                    ? null
+                    : response.request().newBuilder().header("Proxy-Authorization", credential).build()
+                );
+            }
+        }
+
+        return builder.build();
+    }
+
+    private static OkHttpClient buildTlsClient(MinioConnection.MinioClientConfig config, RunContext runContext) throws Exception {
         if (config.sslOptions() != null && runContext.render(config.sslOptions().getInsecureTrustAllCertificates()).as(Boolean.class).orElse(false)) {
             runContext.logger().warn(
                 "MinIO client is configured with 'ssl.insecureTrustAllCertificates=true': TLS certificate validation " +

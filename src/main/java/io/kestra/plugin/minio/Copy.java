@@ -1,5 +1,9 @@
 package io.kestra.plugin.minio;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -15,10 +19,6 @@ import io.minio.SourceObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
-
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 
 @SuperBuilder
 @ToString
@@ -137,13 +137,21 @@ public class Copy extends AbstractMinioObject implements RunnableTask<Copy.Outpu
             }
 
             if (this.from.matchETag != null) {
-                sourceBuilder.matchETag(unquote(runContext.render(this.from.matchETag).as(String.class)
-                    .orElseThrow(() -> new IllegalArgumentException("from.matchETag rendered to an empty value; check the expression"))));
+                sourceBuilder.matchETag(
+                    unquote(
+                        runContext.render(this.from.matchETag).as(String.class)
+                            .orElseThrow(() -> new IllegalArgumentException("from.matchETag rendered to an empty value; check the expression"))
+                    )
+                );
             }
 
             if (this.from.notMatchETag != null) {
-                sourceBuilder.notMatchETag(unquote(runContext.render(this.from.notMatchETag).as(String.class)
-                    .orElseThrow(() -> new IllegalArgumentException("from.notMatchETag rendered to an empty value; check the expression"))));
+                sourceBuilder.notMatchETag(
+                    unquote(
+                        runContext.render(this.from.notMatchETag).as(String.class)
+                            .orElseThrow(() -> new IllegalArgumentException("from.notMatchETag rendered to an empty value; check the expression"))
+                    )
+                );
             }
 
             if (this.from.modifiedSince != null) {
@@ -177,6 +185,10 @@ public class Copy extends AbstractMinioObject implements RunnableTask<Copy.Outpu
                     .secretKeyId(this.secretKeyId)
                     .bucket(this.from.bucket)
                     .key(this.from.key)
+                    .caPem(this.getCaPem())
+                    .clientPem(this.getClientPem())
+                    .ssl(this.ssl)
+                    .proxy(this.proxy)
                     .build()
                     .run(runContext);
             }

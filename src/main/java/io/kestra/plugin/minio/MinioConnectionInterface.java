@@ -1,6 +1,7 @@
 package io.kestra.plugin.minio;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.http.client.configurations.SslOptions;
 import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
@@ -54,6 +55,16 @@ public interface MinioConnectionInterface {
     @PluginProperty(group = "connection")
     SslOptions getSsl();
 
+    @Schema(
+        title = "Proxy configuration",
+        description = """
+            Routes the MinIO calls through a proxy. When set, it always takes precedence; a `type` of `DIRECT` (the default) means no proxy.
+            It combines with the `ssl`, `caPem` and `clientPem` options.
+            The `username` and `password` are sent as Basic proxy credentials and apply to the `HTTP` type only; they are ignored for `SOCKS`."""
+    )
+    @PluginProperty(group = "connection")
+    ProxyConfiguration getProxy();
+
     default MinioConnection.MinioClientConfig minioClientConfig(final RunContext runContext) throws IllegalVariableEvaluationException {
         return new MinioConnection.MinioClientConfig(
             runContext.render(this.getAccessKeyId()).as(String.class).orElse(null),
@@ -62,7 +73,8 @@ public interface MinioConnectionInterface {
             runContext.render(this.getEndpoint()).as(String.class).orElse(null),
             runContext.render(this.getClientPem()).as(String.class).orElse(null),
             runContext.render(this.getCaPem()).as(String.class).orElse(null),
-            this.getSsl()
+            this.getSsl(),
+            this.getProxy()
         );
     }
 
