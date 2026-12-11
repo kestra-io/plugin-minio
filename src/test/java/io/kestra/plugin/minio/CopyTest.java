@@ -293,7 +293,7 @@ public class CopyTest extends AbstractMinIoTest {
             .build();
 
         var output = copy.run(runContext(copy));
-        assertThat(copy.getKey(), is(destKey));
+        assertThat(output.getKey(), is(destKey));
     }
 
 }
