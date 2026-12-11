@@ -74,26 +74,33 @@ public class CopyTest extends AbstractMinIoTest {
     }
 
     @Test
+    void testWithTlsContainer_andOnlyCaPem_shouldTrustTheServer() throws Exception {
+        var tlsContainer = tlsContainer();
+
+        try {
+            tlsContainer.start();
+
+            var createBucket = CreateBucket.builder()
+                .id("tls-ca-only-create-bucket" + IdUtils.create())
+                .type(CreateBucket.class.getName())
+                .endpoint(Property.ofValue("https://localhost:" + tlsContainer.getMappedPort(9000)))
+                .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
+                .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
+                .bucket(Property.ofValue("tls-ca-only-bucket"))
+                .region(Property.ofValue("us-east-2"))
+                .caPem(Property.ofValue(caPem))
+                .build();
+
+            CreateBucket.Output output = createBucket.run(runContext(createBucket));
+            assertThat(output.getBucket(), is("tls-ca-only-bucket"));
+        } finally {
+            tlsContainer.stop();
+        }
+    }
+
+    @Test
     void testWithTlsContainer_andClientPem_shouldUseMtls() throws Exception {
-        var tlsContainer = new VersityContainer(DockerImageName.parse(VERSITY_IMAGE))
-            .withUserName("testuser")
-            .withPassword("testpassword")
-            .withCopyToContainer(
-                MountableFile.forHostPath("src/test/resources/mtls"),
-                "/root/.minio/certs"
-            )
-            .withCommand(
-                "--access", "testuser",
-                "--secret", "testpassword",
-                "--port", ":9000",
-                "--cert", "/root/.minio/certs/server-cert.pem",
-                "--key", "/root/.minio/certs/server-key.pem",
-                "--region", "us-east-2",
-                "posix", "/data",
-                "--quiet"
-            )
-            .waitingFor(Wait.forListeningPort())
-            .withExposedPorts(9000);
+        var tlsContainer = tlsContainer();
 
         try {
             tlsContainer.start();
@@ -159,6 +166,28 @@ public class CopyTest extends AbstractMinIoTest {
         } finally {
             tlsContainer.stop();
         }
+    }
+
+    private VersityContainer tlsContainer() {
+        return new VersityContainer(DockerImageName.parse(VERSITY_IMAGE))
+            .withUserName("testuser")
+            .withPassword("testpassword")
+            .withCopyToContainer(
+                MountableFile.forHostPath("src/test/resources/mtls"),
+                "/root/.minio/certs"
+            )
+            .withCommand(
+                "--access", "testuser",
+                "--secret", "testpassword",
+                "--port", ":9000",
+                "--cert", "/root/.minio/certs/server-cert.pem",
+                "--key", "/root/.minio/certs/server-key.pem",
+                "--region", "us-east-2",
+                "posix", "/data",
+                "--quiet"
+            )
+            .waitingFor(Wait.forListeningPort())
+            .withExposedPorts(9000);
     }
 
     @Test

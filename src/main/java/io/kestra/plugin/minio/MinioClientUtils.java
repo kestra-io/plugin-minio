@@ -24,15 +24,18 @@ public class MinioClientUtils {
         PrivateKey privateKey = null;
         Certificate clientCertificate = null;
 
-        try (PEMParser pemParser = new PEMParser(new InputStreamReader(clientPemIs))) {
-            JcaPEMKeyConverter keyConverter = new JcaPEMKeyConverter();
-            JcaX509CertificateConverter certConverter = new JcaX509CertificateConverter();
-            Object object;
-            while ((object = pemParser.readObject()) != null) {
-                if (object instanceof PrivateKeyInfo privateKeyInfo) {
-                    privateKey = keyConverter.getPrivateKey(privateKeyInfo);
-                } else if (object instanceof X509CertificateHolder certHolder) {
-                    clientCertificate = certConverter.getCertificate(certHolder);
+        // clientPem is optional: with only caPem set there is no client certificate to present
+        if (clientPemIs != null) {
+            try (PEMParser pemParser = new PEMParser(new InputStreamReader(clientPemIs))) {
+                JcaPEMKeyConverter keyConverter = new JcaPEMKeyConverter();
+                JcaX509CertificateConverter certConverter = new JcaX509CertificateConverter();
+                Object object;
+                while ((object = pemParser.readObject()) != null) {
+                    if (object instanceof PrivateKeyInfo privateKeyInfo) {
+                        privateKey = keyConverter.getPrivateKey(privateKeyInfo);
+                    } else if (object instanceof X509CertificateHolder certHolder) {
+                        clientCertificate = certConverter.getCertificate(certHolder);
+                    }
                 }
             }
         }
@@ -40,14 +43,14 @@ public class MinioClientUtils {
         KeyStore keyStore = KeyStore.getInstance("PKCS12");
         keyStore.load(null, null);
 
-        Certificate[] privateKeyChain = new Certificate[] { clientCertificate };
-
         if (caPem != null) {
             CertificateFactory cf = CertificateFactory.getInstance("X.509");
             keyStore.setCertificateEntry("ca", cf.generateCertificate(caPem));
         }
 
-        keyStore.setKeyEntry("client-key", privateKey, "".toCharArray(), privateKeyChain);
+        if (clientPemIs != null) {
+            keyStore.setKeyEntry("client-key", privateKey, "".toCharArray(), new Certificate[] { clientCertificate });
+        }
 
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(keyStore, "".toCharArray());
