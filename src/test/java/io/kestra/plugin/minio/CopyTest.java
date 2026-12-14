@@ -81,9 +81,9 @@ public class CopyTest extends AbstractMinIoTest {
             tlsContainer.start();
 
             var createBucket = CreateBucket.builder()
-                .id("tls-ca-only-create-bucket" + IdUtils.create())
+                .id("tls-ca-only-create-bucket%s".formatted(IdUtils.create()))
                 .type(CreateBucket.class.getName())
-                .endpoint(Property.ofValue("https://localhost:" + tlsContainer.getMappedPort(9000)))
+                .endpoint(Property.ofValue("https://localhost:%d".formatted(tlsContainer.getMappedPort(9000))))
                 .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
                 .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
                 .bucket(Property.ofValue("tls-ca-only-bucket"))
@@ -91,7 +91,7 @@ public class CopyTest extends AbstractMinIoTest {
                 .caPem(Property.ofValue(caPem))
                 .build();
 
-            CreateBucket.Output output = createBucket.run(runContext(createBucket));
+            var output = createBucket.run(runContext(createBucket));
             assertThat(output.getBucket(), is("tls-ca-only-bucket"));
         } finally {
             tlsContainer.stop();

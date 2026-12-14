@@ -21,14 +21,19 @@ import okhttp3.OkHttpClient;
 public class MinioClientUtils {
     public static OkHttpClient withPemCertificate(InputStream clientPemIs, InputStream caPem)
         throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException, KeyManagementException, UnrecoverableKeyException {
-        PrivateKey privateKey = null;
-        Certificate clientCertificate = null;
+        var keyStore = KeyStore.getInstance("PKCS12");
+        keyStore.load(null, null);
 
-        // clientPem is optional: with only caPem set there is no client certificate to present
+        if (caPem != null) {
+            keyStore.setCertificateEntry("ca", CertificateFactory.getInstance("X.509").generateCertificate(caPem));
+        }
+
         if (clientPemIs != null) {
-            try (PEMParser pemParser = new PEMParser(new InputStreamReader(clientPemIs))) {
-                JcaPEMKeyConverter keyConverter = new JcaPEMKeyConverter();
-                JcaX509CertificateConverter certConverter = new JcaX509CertificateConverter();
+            PrivateKey privateKey = null;
+            Certificate clientCertificate = null;
+            try (var pemParser = new PEMParser(new InputStreamReader(clientPemIs))) {
+                var keyConverter = new JcaPEMKeyConverter();
+                var certConverter = new JcaX509CertificateConverter();
                 Object object;
                 while ((object = pemParser.readObject()) != null) {
                     if (object instanceof PrivateKeyInfo privateKeyInfo) {
@@ -38,17 +43,6 @@ public class MinioClientUtils {
                     }
                 }
             }
-        }
-
-        KeyStore keyStore = KeyStore.getInstance("PKCS12");
-        keyStore.load(null, null);
-
-        if (caPem != null) {
-            CertificateFactory cf = CertificateFactory.getInstance("X.509");
-            keyStore.setCertificateEntry("ca", cf.generateCertificate(caPem));
-        }
-
-        if (clientPemIs != null) {
             keyStore.setKeyEntry("client-key", privateKey, "".toCharArray(), new Certificate[] { clientCertificate });
         }
 
