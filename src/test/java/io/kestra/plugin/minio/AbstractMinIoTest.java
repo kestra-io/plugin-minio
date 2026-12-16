@@ -52,10 +52,6 @@ public class AbstractMinIoTest {
         }
     }
 
-    /**
-     * A Versity gateway serving HTTPS with the certificates in {@code src/test/resources/mtls}. Its server certificate
-     * is signed by {@code ca-cert.pem}, so a client only trusts it when that CA is passed as {@code caPem}.
-     */
     protected static VersityContainer tlsContainer() {
         return new VersityContainer(DockerImageName.parse(VERSITY_IMAGE))
             .withUserName("testuser")
