@@ -5,9 +5,6 @@ import java.nio.file.Path;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.utility.DockerImageName;
-import org.testcontainers.utility.MountableFile;
 
 import io.kestra.core.models.property.Property;
 import io.kestra.core.utils.IdUtils;
@@ -166,28 +163,6 @@ public class CopyTest extends AbstractMinIoTest {
         } finally {
             tlsContainer.stop();
         }
-    }
-
-    private VersityContainer tlsContainer() {
-        return new VersityContainer(DockerImageName.parse(VERSITY_IMAGE))
-            .withUserName("testuser")
-            .withPassword("testpassword")
-            .withCopyToContainer(
-                MountableFile.forHostPath("src/test/resources/mtls"),
-                "/root/.minio/certs"
-            )
-            .withCommand(
-                "--access", "testuser",
-                "--secret", "testpassword",
-                "--port", ":9000",
-                "--cert", "/root/.minio/certs/server-cert.pem",
-                "--key", "/root/.minio/certs/server-key.pem",
-                "--region", "us-east-2",
-                "posix", "/data",
-                "--quiet"
-            )
-            .waitingFor(Wait.forListeningPort())
-            .withExposedPorts(9000);
     }
 
     @Test
