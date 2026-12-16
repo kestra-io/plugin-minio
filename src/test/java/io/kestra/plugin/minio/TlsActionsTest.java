@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import io.kestra.core.http.client.configurations.SslOptions;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.models.triggers.StatefulTriggerInterface;
 import io.kestra.core.utils.IdUtils;
@@ -16,11 +17,7 @@ import io.kestra.core.utils.TestsUtils;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 
-/**
- * Runs the tasks that build other tasks internally (Downloads, Trigger, the MOVE/DELETE actions and Copy's delete)
- * against a TLS endpoint that is only trusted through {@code caPem}. If any of those inner tasks stops receiving the
- * connection's {@code caPem}, its request fails the TLS handshake (#181).
- */
+// inner tasks must inherit the connection's TLS settings, see #181
 class TlsActionsTest extends AbstractMinIoTest {
     private static String caPem;
     private static VersityContainer tlsContainer;
@@ -47,16 +44,8 @@ class TlsActionsTest extends AbstractMinIoTest {
         tlsUpload(bucket, "tasks/a.yml");
         tlsUpload(bucket, "tasks/b.yml");
 
-        var task = Downloads.builder()
-            .id(IdUtils.create())
-            .type(Downloads.class.getName())
-            .endpoint(Property.ofValue(endpoint))
-            .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
-            .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
-            .region(Property.ofValue(tlsContainer.getRegion()))
+        var task = tlsDownloads(bucket, Downloads.Action.DELETE)
             .caPem(Property.ofValue(caPem))
-            .bucket(Property.ofValue(bucket))
-            .action(Property.ofValue(Downloads.Action.DELETE))
             .build();
 
         var output = task.run(runContext(task));
@@ -72,18 +61,25 @@ class TlsActionsTest extends AbstractMinIoTest {
         tlsUpload(bucket, "from/a.yml");
         tlsUpload(bucket, "from/b.yml");
 
-        var task = Downloads.builder()
-            .id(IdUtils.create())
-            .type(Downloads.class.getName())
-            .endpoint(Property.ofValue(endpoint))
-            .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
-            .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
-            .region(Property.ofValue(tlsContainer.getRegion()))
+        var task = tlsMove(bucket)
             .caPem(Property.ofValue(caPem))
-            .bucket(Property.ofValue(bucket))
-            .prefix(Property.ofValue("from/"))
-            .action(Property.ofValue(Downloads.Action.MOVE))
-            .moveTo(Copy.CopyObject.builder().key(Property.ofValue("to")).build())
+            .build();
+
+        var output = task.run(runContext(task));
+
+        assertThat(output.getObjects().size(), is(2));
+        assertThat(tlsCount(bucket, "from/"), is(0));
+        assertThat(tlsCount(bucket, "to/"), is(2));
+    }
+
+    @Test
+    void downloadsWithMoveActionTrustedThroughSsl() throws Exception {
+        var bucket = tlsBucket();
+        tlsUpload(bucket, "from/a.yml");
+        tlsUpload(bucket, "from/b.yml");
+
+        var task = tlsMove(bucket)
+            .ssl(SslOptions.builder().insecureTrustAllCertificates(Property.ofValue(true)).build())
             .build();
 
         var output = task.run(runContext(task));
@@ -154,6 +150,25 @@ class TlsActionsTest extends AbstractMinIoTest {
         assertThat(output.getKey(), is("copied.yml"));
         assertThat(tlsCount(bucket, "source.yml"), is(0));
         assertThat(tlsCount(bucket, "copied.yml"), is(1));
+    }
+
+    // no trust setting here: each test adds caPem or ssl itself
+    private Downloads.DownloadsBuilder<?, ?> tlsDownloads(String bucket, Downloads.Action action) {
+        return Downloads.builder()
+            .id(IdUtils.create())
+            .type(Downloads.class.getName())
+            .endpoint(Property.ofValue(endpoint))
+            .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
+            .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
+            .region(Property.ofValue(tlsContainer.getRegion()))
+            .bucket(Property.ofValue(bucket))
+            .action(Property.ofValue(action));
+    }
+
+    private Downloads.DownloadsBuilder<?, ?> tlsMove(String bucket) {
+        return tlsDownloads(bucket, Downloads.Action.MOVE)
+            .prefix(Property.ofValue("from/"))
+            .moveTo(Copy.CopyObject.builder().key(Property.ofValue("to")).build());
     }
 
     private Trigger.TriggerBuilder<?, ?> tlsTrigger(String bucket, Downloads.Action action) {
