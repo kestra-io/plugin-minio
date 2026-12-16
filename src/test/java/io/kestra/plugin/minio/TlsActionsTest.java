@@ -44,16 +44,8 @@ class TlsActionsTest extends AbstractMinIoTest {
         tlsUpload(bucket, "tasks/a.yml");
         tlsUpload(bucket, "tasks/b.yml");
 
-        var task = Downloads.builder()
-            .id(IdUtils.create())
-            .type(Downloads.class.getName())
-            .endpoint(Property.ofValue(endpoint))
-            .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
-            .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
-            .region(Property.ofValue(tlsContainer.getRegion()))
+        var task = tlsDownloads(bucket, Downloads.Action.DELETE)
             .caPem(Property.ofValue(caPem))
-            .bucket(Property.ofValue(bucket))
-            .action(Property.ofValue(Downloads.Action.DELETE))
             .build();
 
         var output = task.run(runContext(task));
@@ -69,18 +61,8 @@ class TlsActionsTest extends AbstractMinIoTest {
         tlsUpload(bucket, "from/a.yml");
         tlsUpload(bucket, "from/b.yml");
 
-        var task = Downloads.builder()
-            .id(IdUtils.create())
-            .type(Downloads.class.getName())
-            .endpoint(Property.ofValue(endpoint))
-            .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
-            .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
-            .region(Property.ofValue(tlsContainer.getRegion()))
+        var task = tlsMove(bucket)
             .caPem(Property.ofValue(caPem))
-            .bucket(Property.ofValue(bucket))
-            .prefix(Property.ofValue("from/"))
-            .action(Property.ofValue(Downloads.Action.MOVE))
-            .moveTo(Copy.CopyObject.builder().key(Property.ofValue("to")).build())
             .build();
 
         var output = task.run(runContext(task));
@@ -96,18 +78,8 @@ class TlsActionsTest extends AbstractMinIoTest {
         tlsUpload(bucket, "from/a.yml");
         tlsUpload(bucket, "from/b.yml");
 
-        var task = Downloads.builder()
-            .id(IdUtils.create())
-            .type(Downloads.class.getName())
-            .endpoint(Property.ofValue(endpoint))
-            .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
-            .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
-            .region(Property.ofValue(tlsContainer.getRegion()))
+        var task = tlsMove(bucket)
             .ssl(SslOptions.builder().insecureTrustAllCertificates(Property.ofValue(true)).build())
-            .bucket(Property.ofValue(bucket))
-            .prefix(Property.ofValue("from/"))
-            .action(Property.ofValue(Downloads.Action.MOVE))
-            .moveTo(Copy.CopyObject.builder().key(Property.ofValue("to")).build())
             .build();
 
         var output = task.run(runContext(task));
@@ -178,6 +150,25 @@ class TlsActionsTest extends AbstractMinIoTest {
         assertThat(output.getKey(), is("copied.yml"));
         assertThat(tlsCount(bucket, "source.yml"), is(0));
         assertThat(tlsCount(bucket, "copied.yml"), is(1));
+    }
+
+    // no trust setting here: each test adds caPem or ssl itself
+    private Downloads.DownloadsBuilder<?, ?> tlsDownloads(String bucket, Downloads.Action action) {
+        return Downloads.builder()
+            .id(IdUtils.create())
+            .type(Downloads.class.getName())
+            .endpoint(Property.ofValue(endpoint))
+            .accessKeyId(Property.ofValue(tlsContainer.getUserName()))
+            .secretKeyId(Property.ofValue(tlsContainer.getPassword()))
+            .region(Property.ofValue(tlsContainer.getRegion()))
+            .bucket(Property.ofValue(bucket))
+            .action(Property.ofValue(action));
+    }
+
+    private Downloads.DownloadsBuilder<?, ?> tlsMove(String bucket) {
+        return tlsDownloads(bucket, Downloads.Action.MOVE)
+            .prefix(Property.ofValue("from/"))
+            .moveTo(Copy.CopyObject.builder().key(Property.ofValue("to")).build());
     }
 
     private Trigger.TriggerBuilder<?, ?> tlsTrigger(String bucket, Downloads.Action action) {
