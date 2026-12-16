@@ -8,9 +8,11 @@ import java.util.Objects;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.shaded.com.google.common.collect.ImmutableMap;
 import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.MountableFile;
 
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
@@ -48,6 +50,32 @@ public class AbstractMinIoTest {
         if (minIOContainer != null) {
             minIOContainer.stop();
         }
+    }
+
+    /**
+     * A Versity gateway serving HTTPS with the certificates in {@code src/test/resources/mtls}. Its server certificate
+     * is signed by {@code ca-cert.pem}, so a client only trusts it when that CA is passed as {@code caPem}.
+     */
+    protected static VersityContainer tlsContainer() {
+        return new VersityContainer(DockerImageName.parse(VERSITY_IMAGE))
+            .withUserName("testuser")
+            .withPassword("testpassword")
+            .withCopyToContainer(
+                MountableFile.forHostPath("src/test/resources/mtls"),
+                "/root/.minio/certs"
+            )
+            .withCommand(
+                "--access", "testuser",
+                "--secret", "testpassword",
+                "--port", ":9000",
+                "--cert", "/root/.minio/certs/server-cert.pem",
+                "--key", "/root/.minio/certs/server-key.pem",
+                "--region", "us-east-2",
+                "posix", "/data",
+                "--quiet"
+            )
+            .waitingFor(Wait.forListeningPort())
+            .withExposedPorts(9000);
     }
 
     @Inject
