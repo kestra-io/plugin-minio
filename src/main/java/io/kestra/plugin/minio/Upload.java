@@ -36,6 +36,8 @@ import lombok.ToString;
 import lombok.experimental.SuperBuilder;
 import reactor.core.publisher.Flux;
 
+import static io.kestra.core.utils.Rethrow.throwFunction;
+
 @SuperBuilder
 @ToString
 @EqualsAndHashCode
@@ -188,8 +190,21 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
     private Map<String, String> parseFromProperty(RunContext runContext) throws Exception {
         Data data = Data.from(this.from);
 
-        if (this.from instanceof String fromString && URIFetcher.supports(runContext.render(fromString))) {
-            return uriListToMap(java.util.List.of(fromString));
+        // URIs are rendered here or by Data, and must not be rendered again afterwards.
+        if (this.from instanceof String fromString) {
+            var rFrom = runContext.render(fromString);
+            if (URIFetcher.supports(rFrom)) {
+                return uriListToMap(java.util.List.of(rFrom));
+            }
+        }
+
+        // Data returns a list of strings unrendered.
+        if (this.from instanceof java.util.List<?> fromList && fromList.stream().allMatch(String.class::isInstance)) {
+            return uriListToMap(
+                fromList.stream()
+                    .map(throwFunction(item -> runContext.render((String) item)))
+                    .toList()
+            );
         }
 
         try {
@@ -292,7 +307,7 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
 
     private File copyTemp(RunContext runContext, String uri) throws Exception {
         File temp = runContext.workingDir().createTempFile(FilenameUtils.getExtension(uri)).toFile();
-        URI from = new URI(runContext.render(uri));
+        URI from = new URI(uri);
         Files.copy(runContext.storage().getFile(from), temp.toPath(), StandardCopyOption.REPLACE_EXISTING);
         return temp;
     }
