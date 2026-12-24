@@ -224,20 +224,20 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
             runContext.logger().debug("'from' property is not a Map, trying List...", e);
         }
 
+        java.util.List<String> uris = null;
         try {
             @SuppressWarnings("unchecked")
             Flux<java.util.List<String>> asList = data.readAs(
                 runContext, (Class<java.util.List<String>>) java.util.List.of().getClass(),
                 raw -> raw.keySet().stream().toList()
             );
-            java.util.List<String> uris = asList.flatMapIterable(i -> i).collectList().block();
-            Map<String, String> r = new HashMap<>();
-            for (String uri : Objects.requireNonNull(uris)) {
-                r.put(FilenameUtils.getName(uri), uri);
-            }
-            return r;
+            uris = asList.flatMapIterable(i -> i).collectList().block();
         } catch (Exception e) {
             runContext.logger().debug("'from' property is not a List, trying String...", e);
+        }
+        // Outside the try, so that a name collision is not taken for a parsing failure.
+        if (uris != null) {
+            return uriListToMap(uris);
         }
 
         Flux<String> rFromString = data.readAs(runContext, String.class, Object::toString);
@@ -247,7 +247,14 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
     private Map<String, String> uriListToMap(java.util.List<String> rUriList) {
         Map<String, String> rUriMap = new HashMap<>();
         for (String rUri : rUriList) {
-            rUriMap.put(FilenameUtils.getName(rUri), rUri);
+            var name = FilenameUtils.getName(rUri);
+            var previous = rUriMap.put(name, rUri);
+            if (previous != null && !previous.equals(rUri)) {
+                throw new IllegalArgumentException(
+                    "'" + previous + "' and '" + rUri + "' would both be uploaded as '" + name
+                        + "'. Set 'from' to a map of object names to URIs to choose distinct names."
+                );
+            }
         }
         return rUriMap;
     }

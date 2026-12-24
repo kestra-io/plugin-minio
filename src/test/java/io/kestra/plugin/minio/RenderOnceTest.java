@@ -83,14 +83,7 @@ class RenderOnceTest {
         var first = put("first.txt", "{{ 7 * 7 }}");
         var second = put("second.txt", "second");
         var client = mock(MinioAsyncClient.class);
-        var contents = new LinkedHashMap<String, String>();
-        var response = mock(ObjectWriteResponse.class);
-        when(client.uploadObject(any())).thenAnswer(invocation ->
-        {
-            UploadObjectArgs args = invocation.getArgument(0);
-            contents.put(args.object(), Files.readString(Path.of(args.filename())));
-            return CompletableFuture.completedFuture(response);
-        });
+        var contents = recordUploads(client);
 
         var upload = upload(new ArrayList<>(java.util.List.of("{{ inputs.first }}", "{{ inputs.second }}")), client);
 
@@ -101,6 +94,55 @@ class RenderOnceTest {
             hasEntry("dir/first.txt", "{{ 7 * 7 }}"),
             hasEntry("dir/second.txt", "second")
         ));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> shouldRejectDifferentUrisWithTheSameName() {
+        return Stream.of(
+            Map.entry("inline list", new ArrayList<>(java.util.List.of("{{ inputs.first }}", "{{ inputs.second }}"))),
+            Map.entry("JSON list string", "[\"{{ inputs.first }}\", \"{{ inputs.second }}\"]")
+        ).map(form -> DynamicTest.dynamicTest(form.getKey(), () ->
+        {
+            var first = put("data.csv", "first");
+            var second = put("data.csv", "second");
+            var client = mock(MinioAsyncClient.class);
+            var upload = upload(form.getValue(), client);
+            var runContext = runContext(upload, Map.of("first", first.toString(), "second", second.toString()));
+
+            var exception = assertThrows(IllegalArgumentException.class, () -> upload.run(runContext));
+
+            assertThat(exception.getMessage(), allOf(
+                containsString(first.toString()),
+                containsString(second.toString()),
+                containsString("map of object names to URIs")
+            ));
+            verifyNoInteractions(client);
+        }));
+    }
+
+    @Test
+    void shouldUploadOnceTheSameUriListedTwice() throws Exception {
+        var file = put("data.csv", "content");
+        var client = mock(MinioAsyncClient.class);
+        var contents = recordUploads(client);
+        var upload = upload(new ArrayList<>(java.util.List.of("{{ inputs.file }}", "{{ inputs.file }}")), client);
+
+        upload.run(runContext(upload, Map.of("file", file.toString())));
+
+        assertThat(contents, allOf(aMapWithSize(1), hasEntry("dir", "content")));
+    }
+
+    @Test
+    void shouldUploadSameFileNamesUnderTheNamesOfAMap() throws Exception {
+        var first = put("data.csv", "first");
+        var second = put("data.csv", "second");
+        var client = mock(MinioAsyncClient.class);
+        var contents = recordUploads(client);
+        var upload = upload(Map.of("a.csv", "{{ inputs.first }}", "b.csv", "{{ inputs.second }}"), client);
+
+        upload.run(runContext(upload, Map.of("first", first.toString(), "second", second.toString())));
+
+        assertThat(contents, allOf(aMapWithSize(2), hasEntry("dir/a.csv", "first"), hasEntry("dir/b.csv", "second")));
     }
 
     @Test
@@ -128,6 +170,19 @@ class RenderOnceTest {
         var args = ArgumentCaptor.forClass(DownloadObjectArgs.class);
         verify(client).downloadObject(args.capture());
         assertThat(args.getValue().versionId(), is("{{ 7 * 7 }}"));
+    }
+
+    // Object name to content of everything uploaded through the mocked client.
+    private Map<String, String> recordUploads(MinioAsyncClient client) throws Exception {
+        var contents = new LinkedHashMap<String, String>();
+        var response = mock(ObjectWriteResponse.class);
+        when(client.uploadObject(any())).thenAnswer(invocation ->
+        {
+            UploadObjectArgs args = invocation.getArgument(0);
+            contents.put(args.object(), Files.readString(Path.of(args.filename())));
+            return CompletableFuture.completedFuture(response);
+        });
+        return contents;
     }
 
     // An upload spied to use a mocked client.
