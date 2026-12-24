@@ -93,7 +93,7 @@ public class MinioService {
             .filename(tempFile.getPath());
 
         if (versionId != null) {
-            requestBuilder.versionId(runContext.render(versionId));
+            requestBuilder.versionId(versionId);
         }
 
         client.downloadObject(requestBuilder.build()).get();

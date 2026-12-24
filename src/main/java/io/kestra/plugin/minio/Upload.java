@@ -36,6 +36,8 @@ import lombok.ToString;
 import lombok.experimental.SuperBuilder;
 import reactor.core.publisher.Flux;
 
+import static io.kestra.core.utils.Rethrow.throwFunction;
+
 @SuperBuilder
 @ToString
 @EqualsAndHashCode
@@ -188,8 +190,21 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
     private Map<String, String> parseFromProperty(RunContext runContext) throws Exception {
         Data data = Data.from(this.from);
 
-        if (this.from instanceof String fromString && URIFetcher.supports(runContext.render(fromString))) {
-            return uriListToMap(java.util.List.of(fromString));
+        // URIs are rendered here or by Data, and must not be rendered again afterwards.
+        if (this.from instanceof String fromString) {
+            var rFrom = runContext.render(fromString);
+            if (URIFetcher.supports(rFrom)) {
+                return uriListToMap(java.util.List.of(rFrom));
+            }
+        }
+
+        // Data returns a list of strings unrendered.
+        if (this.from instanceof java.util.List<?> fromList && fromList.stream().allMatch(String.class::isInstance)) {
+            return uriListToMap(
+                fromList.stream()
+                    .map(throwFunction(item -> runContext.render((String) item)))
+                    .toList()
+            );
         }
 
         try {
@@ -209,20 +224,20 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
             runContext.logger().debug("'from' property is not a Map, trying List...", e);
         }
 
+        java.util.List<String> uris = null;
         try {
             @SuppressWarnings("unchecked")
             Flux<java.util.List<String>> asList = data.readAs(
                 runContext, (Class<java.util.List<String>>) java.util.List.of().getClass(),
                 raw -> raw.keySet().stream().toList()
             );
-            java.util.List<String> uris = asList.flatMapIterable(i -> i).collectList().block();
-            Map<String, String> r = new HashMap<>();
-            for (String uri : Objects.requireNonNull(uris)) {
-                r.put(FilenameUtils.getName(uri), uri);
-            }
-            return r;
+            uris = asList.flatMapIterable(i -> i).collectList().block();
         } catch (Exception e) {
             runContext.logger().debug("'from' property is not a List, trying String...", e);
+        }
+        // Outside the try, so that a name collision is not taken for a parsing failure.
+        if (uris != null) {
+            return uriListToMap(uris);
         }
 
         Flux<String> rFromString = data.readAs(runContext, String.class, Object::toString);
@@ -232,7 +247,14 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
     private Map<String, String> uriListToMap(java.util.List<String> rUriList) {
         Map<String, String> rUriMap = new HashMap<>();
         for (String rUri : rUriList) {
-            rUriMap.put(FilenameUtils.getName(rUri), rUri);
+            var name = FilenameUtils.getName(rUri);
+            var previous = rUriMap.put(name, rUri);
+            if (previous != null && !previous.equals(rUri)) {
+                throw new IllegalArgumentException(
+                    "'" + previous + "' and '" + rUri + "' would both be uploaded as '" + name
+                        + "'. Set 'from' to a map of object names to URIs to choose distinct names."
+                );
+            }
         }
         return rUriMap;
     }
@@ -292,7 +314,7 @@ public class Upload extends AbstractMinioObject implements RunnableTask<Upload.O
 
     private File copyTemp(RunContext runContext, String uri) throws Exception {
         File temp = runContext.workingDir().createTempFile(FilenameUtils.getExtension(uri)).toFile();
-        URI from = new URI(runContext.render(uri));
+        URI from = new URI(uri);
         Files.copy(runContext.storage().getFile(from), temp.toPath(), StandardCopyOption.REPLACE_EXISTING);
         return temp;
     }
